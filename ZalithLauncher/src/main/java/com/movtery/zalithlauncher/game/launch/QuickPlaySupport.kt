@@ -19,7 +19,6 @@
 package com.movtery.zalithlauncher.game.launch
 
 import com.movtery.zalithlauncher.game.version.installed.VersionInfo
-import com.movtery.zalithlauncher.game.version.installed.utils.isBiggerOrEqualVer
 
 /**
  * AetherLite 3.0.3 — decides how to ask Minecraft to open a world or join a server.
@@ -43,10 +42,24 @@ object QuickPlaySupport {
     /** First release with `--quickPlaySingleplayer` / `--quickPlayMultiplayer`. */
     const val FIRST_RELEASE = "1.20"
 
-    /** True when [minecraftVersion] is a release that understands the quick-play args. */
-    fun supportsQuickPlay(minecraftVersion: String): Boolean =
-        minecraftVersion.isNotBlank() &&
-            runCatching { minecraftVersion.isBiggerOrEqualVer(FIRST_RELEASE) }.getOrDefault(false)
+    private val RELEASE = Regex("""^(\d+)\.(\d+)""")
+
+    /**
+     * True when [minecraftVersion] is a release that understands the quick-play args.
+     *
+     * The number is parsed here instead of going through `GameVersionNumber`, which loads
+     * `/assets/game/versions.txt` from the APK and is therefore unavailable in plain JVM
+     * unit tests. Snapshots such as `24w14a` are not releases and fall back to the JSON
+     * rule, which is exactly what the launcher has to do anyway.
+     */
+    fun supportsQuickPlay(minecraftVersion: String): Boolean {
+        val match = RELEASE.find(minecraftVersion.trim()) ?: return false
+        val major = match.groupValues[1].toIntOrNull() ?: return false
+        val minor = match.groupValues[2].toIntOrNull() ?: return false
+
+        // 1.x is the old scheme, 26.x and later the new one. Both are >= 1.20 in practice.
+        return if (major == 1) minor >= 20 else major > 1
+    }
 
     /**
      * Whether `--quickPlaySingleplayer <worldFolder>` should be passed.

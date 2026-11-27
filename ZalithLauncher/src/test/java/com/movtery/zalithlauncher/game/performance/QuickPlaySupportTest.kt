@@ -56,6 +56,10 @@ class QuickPlaySupportTest {
     @Test
     fun `new version numbering also supports quick play`() {
         assertTrue(QuickPlaySupport.supportsQuickPlay("26.2"))
+        assertTrue(QuickPlaySupport.supportsQuickPlay("1.20"))
+        assertTrue(QuickPlaySupport.supportsQuickPlay("1.20-pre1"))
+        assertFalse(QuickPlaySupport.supportsQuickPlay("1.19.4"))
+        assertFalse(QuickPlaySupport.supportsQuickPlay("1.9"))
     }
 
     @Test
