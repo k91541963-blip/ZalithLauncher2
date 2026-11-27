@@ -47,17 +47,24 @@ class ServerAddress(
         private val PORT_RANGE = 0..65535
 
         fun parse(address: String): ServerAddress {
-            require(address.isNotEmpty()) { "Address cannot be empty" }
-            
+            // Copies from chat/settings often carry a leading or trailing space, which
+            // used to become part of the host name and made DNS fail.
+            val trimmed = address.trim()
+            require(trimmed.isNotEmpty()) { "Address cannot be empty" }
+
             return when {
                 //处理 IPv6 地址 -> [host]:port
-                address.startsWith('[') -> parseIPv6(address)
+                trimmed.startsWith('[') -> parseIPv6(trimmed)
+                // A bare IPv6 literal has several colons and no brackets. Splitting on the
+                // first one (old behaviour) produced garbage such as host="2001".
+                trimmed.count { it == ':' } > 1 ->
+                    ServerAddress(trimmed, DEFAULT_PORT)
                 //普通 host:port 格式
-                ':' in address -> parseWithPort(address)
-                else -> ServerAddress(address, DEFAULT_PORT)
+                ':' in trimmed -> parseWithPort(trimmed)
+                else -> ServerAddress(trimmed, DEFAULT_PORT)
             }
         }
-        
+
         private fun parseIPv6(address: String): ServerAddress {
             val closeBracketIndex = address.indexOf(']').takeIf { it != -1 }
                 ?: throw illegalAddress(address)
@@ -102,4 +109,17 @@ class ServerAddress(
     override fun hashCode(): Int = Objects.hash(host, port)
     
     override fun toString(): String = "ServerAddress[host='$host', port=$port]"
+}
+
+/**
+ * `host:port` in the form Minecraft's `--quickPlayMultiplayer` expects.
+ *
+ * IPv6 literals must be bracketed: `2001:db8::1:25565` is ambiguous, `[2001:db8::1]:25565`
+ * is not. The previous code concatenated the raw host and port, so IPv6 servers could not
+ * be joined from the launcher.
+ */
+fun ServerAddress.quickPlayForm(): String {
+    val ascii = getASCIIHost()
+    val hostPart = if (':' in ascii) "[$ascii]" else ascii
+    return "$hostPart:$port"
 }

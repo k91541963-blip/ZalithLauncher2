@@ -1310,6 +1310,11 @@
     <string name="aether_saves_restore_entry">%1$s · %2$d dünya</string>
     <string name="aether_saves_restore_done">Geri yüklendi: %1$s</string>
     <string name="aether_saves_restore_failed">Bu yedek geri yüklenemedi</string>
+    <string name="aether_saves_trash_title">Son silinen dünyalar</string>
+    <string name="aether_saves_trash_empty">Silinmiş dünya yok</string>
+    <string name="aether_saves_trash_entry">%1$s dünyasını geri yükle</string>
+    <string name="aether_saves_trash_done">Geri yüklendi: %1$s</string>
+    <string name="aether_saves_trash_failed">%1$s geri yüklenemedi</string>
 
     <string name="aether_launch_health_title">Cihaz oyunu zor çalıştırabilir</string>
     <string name="aether_launch_health_summary">Boş bellek: %1$d MB · Boş depolama: %2$d MB</string>

@@ -161,6 +161,21 @@ class WorldArchiveTest {
     }
 
     @Test
+    fun `a backup leaves no temporary file behind`() {
+        val root = tempDir()
+        val saves = File(root, "saves").apply { mkdirs() }
+        world(saves, "alpha")
+
+        val archive = WorldArchive.backupAll(saves, WorldArchive.defaultBackupFile(saves, 777L))
+
+        assertEquals("worlds-777.zip", archive.name)
+        assertTrue(archive.length() > 0)
+        // A truncated `.part` archive from a killed launch must never be left next to it.
+        assertFalse(File(archive.parentFile, "${archive.name}.part").exists())
+        assertEquals(777L, WorldArchive.archiveTime(archive))
+    }
+
+    @Test
     fun `a missing archive reports missing`() {
         val root = tempDir()
         val saves = File(root, "saves").apply { mkdirs() }

@@ -267,14 +267,37 @@ object VersionsManager {
 
         val versionFolder = version.getVersionPath()
         val renameFolder = File(version.getVersionsFolder(), name)
+        if (versionFolder == renameFolder) return
 
-        //不管重命名之后的文件夹是什么，只要这个文件夹存在，那么就必须删除
-        //否则将出现问题
-        FileUtils.deleteQuietly(renameFolder)
+        // A different version may already use the target name. It used to be deleted
+        // outright, which also deleted the worlds of an isolated instance. Keep it under a
+        // side name instead; if even that rename fails, abort without touching anything.
+        if (renameFolder.exists()) {
+            val superseded = File(
+                version.getVersionsFolder(),
+                "$name.superseded-${System.currentTimeMillis()}"
+            )
+            if (!renameFolder.renameTo(superseded)) {
+                Logger.warning(
+                    TAG,
+                    "Could not move the existing version aside: ${renameFolder.absolutePath}"
+                )
+                return
+            }
+            Logger.warning(TAG, "Existing version kept as ${superseded.name}")
+        }
 
         val originalName = versionFolder.name
 
-        versionFolder.renameTo(renameFolder)
+        if (!versionFolder.renameTo(renameFolder)) {
+            // Never delete the source folder: `renameTo` returns false when the move did not
+            // happen, and the old code then deleted the whole version (including `saves`).
+            Logger.warning(
+                TAG,
+                "Could not rename the version folder: ${versionFolder.absolutePath}"
+            )
+            return
+        }
 
         val versionJsonFile = File(renameFolder, "$originalName.json")
         val versionJarFile = File(renameFolder, "$originalName.jar")
@@ -283,8 +306,6 @@ object VersionsManager {
 
         versionJsonFile.renameTo(renameJsonFile)
         versionJarFile.renameTo(renameJarFile)
-
-        FileUtils.deleteQuietly(versionFolder)
 
         if (saveToCurrent) {
             //设置并刷新当前版本

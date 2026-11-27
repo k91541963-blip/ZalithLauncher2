@@ -30,9 +30,9 @@ import com.movtery.zalithlauncher.utils.nbt.asString
 import com.movtery.zalithlauncher.utils.nbt.asStringNotNull
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import org.apache.commons.io.FileUtils
 import java.io.File
 import java.nio.file.Files
+import java.nio.file.StandardCopyOption
 import java.util.Base64
 
 private const val TAG = "AllServers"
@@ -122,16 +122,18 @@ class AllServers {
                 val currentDataFile = currentPath.resolve("servers.dat").toFile()
                 val oldDataFile = currentPath.resolve("servers.dat_old").toFile()
 
-                //先尝试存档当前的服务器数据文件
-                FileUtils.deleteQuietly(oldDataFile)
+                // Keep a copy of the previous list, but never delete the live file before the
+                // replacement is ready: a failure in between used to leave the player with
+                // no servers at all.
                 if (currentDataFile.exists()) {
-                    currentDataFile.copyTo(oldDataFile, true)
-                    FileUtils.deleteQuietly(currentDataFile)
+                    runCatching { currentDataFile.copyTo(oldDataFile, true) }
                 }
-
-                //然后复制缓存的新的数据文件
-                newFile.copyTo(currentDataFile, true)
-                FileUtils.deleteQuietly(newFile)
+                Files.move(
+                    newFile.toPath(),
+                    currentDataFile.toPath(),
+                    StandardCopyOption.REPLACE_EXISTING
+                )
+                Logger.info(TAG, "Server list saved to ${currentDataFile.absolutePath}")
             }.onFailure {
                 Logger.warning(TAG, "Couldn't save server list", it)
             }

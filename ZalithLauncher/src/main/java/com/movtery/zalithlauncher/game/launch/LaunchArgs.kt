@@ -42,12 +42,12 @@ import com.movtery.zalithlauncher.ui.screens.content.elements.QuickPlay
 import com.movtery.zalithlauncher.utils.file.child
 import com.movtery.zalithlauncher.utils.logging.Logger
 import com.movtery.zalithlauncher.utils.network.ServerAddress
+import com.movtery.zalithlauncher.utils.network.quickPlayForm
 import com.movtery.zalithlauncher.utils.string.insertJSONValueList
 import com.movtery.zalithlauncher.utils.string.isEmptyOrBlank
 import com.movtery.zalithlauncher.utils.string.isLowerTo
 import com.movtery.zalithlauncher.utils.string.isNotEmptyOrBlank
 import com.movtery.zalithlauncher.utils.string.splitPreservingQuotes
-import com.movtery.zalithlauncher.utils.string.toUnicodeEscaped
 import java.io.File
 
 private const val TAG = "LaunchArgs"
@@ -89,15 +89,17 @@ class LaunchArgs(
                     is QuickPlay.Save -> {
                         if (quickPlay.saveName.isEmptyOrBlank()) return@let
 
-                        if (info.quickPlay.isQuickPlaySingleplayer) {
-                            //将不受支持的字符转换为Unicode
-                            val saveName = quickPlay.saveName.toUnicodeEscaped()
+                        if (QuickPlaySupport.canQuickPlaySingleplayer(info)) {
+                            // Quick Play expects the folder name exactly as stored on disk. The
+                            // previous code escaped non-ASCII characters (`\u00fc`), which made
+                            // worlds with Turkish/accented names impossible to open.
                             argsList.apply {
                                 add("--quickPlaySingleplayer")
-                                add(saveName)
+                                add(quickPlay.saveName)
                             }
                         } else {
-                            val msg = "Quick Play for singleplayer is not supported and has been skipped."
+                            val msg = "Quick Play for singleplayer is not supported by " +
+                                "${info.minecraftVersion} and has been skipped."
                             LoggerBridge.append(msg)
                             Logger.warning(TAG, msg)
                         }
@@ -105,7 +107,7 @@ class LaunchArgs(
                     is QuickPlay.Server -> {
                         argsList.addQuickPlayServer(
                             address = quickPlay.serverAddress,
-                            quickPlay = info.quickPlay
+                            info = info
                         )
                     }
                 }
@@ -113,7 +115,7 @@ class LaunchArgs(
                 version.getServerIp()?.let { address ->
                     argsList.addQuickPlayServer(
                         address = address,
-                        quickPlay = info.quickPlay
+                        info = info
                     )
                 }
             }
@@ -127,7 +129,7 @@ class LaunchArgs(
 
     private fun MutableList<String>.addQuickPlayServer(
         address: String,
-        quickPlay: VersionInfo.QuickPlay
+        info: VersionInfo
     ) {
         runCatching {
             ServerAddress.parse(address)
@@ -136,16 +138,13 @@ class LaunchArgs(
             LoggerBridge.append(msg)
             Logger.warning(TAG, msg, it)
         }.getOrNull()?.let { parsed ->
-            val args = if (quickPlay.isQuickPlayMultiplayer) {
-                val port = if (parsed.port < 0) {
-                    ServerAddress.DEFAULT_PORT
-                } else {
-                    parsed.port
-                }
-
+            val args = if (QuickPlaySupport.canQuickPlayMultiplayer(info)) {
+                // 1.20+ understands `--quickPlayMultiplayer host:port`. `--server`/`--port`
+                // were removed in 1.20, which is why old builds opened the title screen and
+                // never joined. IPv6 literals must be bracketed here.
                 listOf(
                     "--quickPlayMultiplayer",
-                    "${parsed.getASCIIHost()}:$port"
+                    parsed.quickPlayForm()
                 )
             } else {
                 val port = parsed.port.takeIf { it >= 0 } ?: ServerAddress.DEFAULT_PORT

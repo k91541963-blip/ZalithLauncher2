@@ -47,11 +47,6 @@ import com.movtery.zalithlauncher.ui.screens.rememberTransitionSpec
 import com.movtery.zalithlauncher.utils.network.isUsingMobileData
 import com.movtery.zalithlauncher.viewmodel.ErrorViewModel
 import com.movtery.zalithlauncher.viewmodel.EventViewModel
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
-import org.apache.commons.io.FileUtils
-import java.io.File
 
 @Composable
 fun DownloadSavesScreen(
@@ -87,12 +82,11 @@ fun DownloadSavesScreen(
                         targetPath = folder
                     )
                 },
-                onFileCancelled = { file, folder ->
-                    CoroutineScope(Dispatchers.IO).launch {
-                        FileUtils.deleteQuietly(
-                            File(folder, file.nameWithoutExtension)
-                        )
-                    }
+                onFileCancelled = { _, _ ->
+                    // unpackSaveZip extracts into a staging folder and only renames it into
+                    // place after the whole archive is read. A cancelled download therefore
+                    // leaves nothing in saves; deleting `<folder>/<name>` here used to remove
+                    // a world that already had that name.
                 },
                 submitError = submitError
             )

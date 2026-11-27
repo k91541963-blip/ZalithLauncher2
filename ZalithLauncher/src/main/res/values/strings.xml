@@ -3075,6 +3075,11 @@
     <string name="aether_saves_restore_entry">%1$s · %2$d worlds</string>
     <string name="aether_saves_restore_done">Restored: %1$s</string>
     <string name="aether_saves_restore_failed">Could not restore this backup</string>
+    <string name="aether_saves_trash_title">Recently deleted worlds</string>
+    <string name="aether_saves_trash_empty">No deleted worlds</string>
+    <string name="aether_saves_trash_entry">Restore %1$s</string>
+    <string name="aether_saves_trash_done">Restored: %1$s</string>
+    <string name="aether_saves_trash_failed">Could not restore %1$s</string>
 
     <!-- Title of the dialog shown before launch when the device is low on memory, storage or overheated -->
     <string name="aether_launch_health_title">Device may struggle to run the game</string>

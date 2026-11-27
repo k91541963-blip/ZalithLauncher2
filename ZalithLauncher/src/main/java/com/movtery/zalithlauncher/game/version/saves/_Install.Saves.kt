@@ -36,36 +36,78 @@ private const val TAG = "InstallSaves"
 
 /**
  * 解压存档压缩包
+ *
+ * The world is extracted into a staging folder next to `saves` and only moved into place
+ * after the whole archive has been read. An existing folder with the same name is renamed
+ * to `<name>.before-import-<timestamp>`; it is never deleted. The old code deleted the
+ * target on the Apache retry path, which could destroy a world that was already there.
  */
 suspend fun unpackSaveZip(zipFile: File, targetPath: File) = withContext(Dispatchers.IO) {
     val path = extractLevelPath(zipFile) ?: throw IOException("Unable to locate the level where the level.dat file is stored.")
-    Logger.info(TAG, "Found the level of the level.data file: $path")
-    val target = File(targetPath, zipFile.nameWithoutExtension)
-    try {
-        JDKZipFile(zipFile).use { zip ->
-            zip.extractFromZip(path, target)
-            Logger.info(TAG, "Decompression is complete")
-        }
-    } catch (e: Exception) {
-        if (e !is UnpackZipException) {
-            tryApacheZip(zipFile, path, target)
-        } else {
-            throw e
-        }
+    Logger.info(TAG, "Found the level of the level.dat file: $path")
+
+    if (!targetPath.isDirectory && !targetPath.mkdirs()) {
+        throw IOException("Could not create the saves directory: $targetPath")
     }
-    FileUtils.deleteQuietly(zipFile)
+
+    val worldName = zipFile.nameWithoutExtension
+    val staging = File(targetPath, ".importing-$worldName-${System.currentTimeMillis()}")
+    try {
+        extractInto(zipFile, path, staging)
+
+        val target = File(targetPath, worldName)
+        var preserved: File? = null
+        if (target.exists()) {
+            preserved = uniqueSibling(targetPath, "$worldName.before-import-${System.currentTimeMillis()}")
+            if (!target.renameTo(preserved)) {
+                throw IOException("Could not preserve the existing world: $target")
+            }
+            Logger.warning(TAG, "The existing world was kept as ${preserved.name}")
+        }
+
+        if (!staging.renameTo(target)) {
+            // Put the original back: a failed import must be invisible to the player.
+            preserved?.renameTo(target)
+            throw IOException("Could not move the imported world into place: $target")
+        }
+        Logger.info(TAG, "World imported as ${target.name}")
+        FileUtils.deleteQuietly(zipFile)
+    } finally {
+        FileUtils.deleteQuietly(staging)
+    }
 }
 
-private suspend fun tryApacheZip(zipFile: File, path: String, target: File) {
-    FileUtils.deleteQuietly(target) //清除一次目标文件夹（如果之前解压出错）
-    val zipFile1 = ZipFile.Builder()
-        .setFile(zipFile)
-        .get()
+/** Reads the archive with the JDK reader first, then with Apache Commons Compress. */
+private suspend fun extractInto(zipFile: File, path: String, staging: File) {
+    try {
+        JDKZipFile(zipFile).use { zip ->
+            zip.extractFromZip(path, staging)
+        }
+    } catch (e: Exception) {
+        if (e is UnpackZipException) throw e
 
-    zipFile1.use { zip ->
-        zip.extractFromZip(path, target)
-        Logger.info(TAG, "Decompression is complete")
+        // The JDK reader leaves partial files behind when it gives up; a retry must start
+        // from an empty staging folder so no half-written world is merged with a good one.
+        FileUtils.deleteQuietly(staging)
+        ZipFile.Builder()
+            .setFile(zipFile)
+            .get()
+            .use { zip ->
+                zip.extractFromZip(path, staging)
+            }
+        Logger.info(TAG, "Decompression completed with the Apache reader")
     }
+}
+
+/** `<dir>/<base>`, suffixed with `-1`, `-2`… when the name is taken. */
+private fun uniqueSibling(dir: File, base: String): File {
+    var candidate = File(dir, base)
+    var index = 1
+    while (candidate.exists()) {
+        candidate = File(dir, "$base-$index")
+        index++
+    }
+    return candidate
 }
 
 /**

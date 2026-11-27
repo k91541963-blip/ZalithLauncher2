@@ -19,6 +19,8 @@
 package com.movtery.zalithlauncher.game.world
 
 import java.io.File
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
 import java.util.zip.ZipEntry
 import java.util.zip.ZipFile
 import java.util.zip.ZipOutputStream
@@ -77,6 +79,17 @@ object WorldArchive {
     fun defaultBackupFile(savesDir: File, now: Long = System.currentTimeMillis()): File =
         File(backupDir(savesDir), "worlds-$now.zip")
 
+    /**
+     * Time an archive claims to have been made: the `worlds-<millis>.zip` name, falling
+     * back to the file time for older or renamed archives. The name is used so the order is
+     * stable even when files are copied (copying changes the modification time).
+     */
+    fun archiveTime(file: File): Long {
+        val name = file.nameWithoutExtension
+        if (!name.startsWith("worlds-")) return file.lastModified()
+        return name.removePrefix("worlds-").toLongOrNull() ?: file.lastModified()
+    }
+
     /** Top-level folders in `saves` that contain a `level.dat`. */
     fun worldNames(savesDir: File): List<String> =
         savesDir.listFiles()
@@ -95,7 +108,10 @@ object WorldArchive {
         require(savesDir.isDirectory) { "saves directory does not exist: $savesDir" }
         output.parentFile?.mkdirs()
 
-        ZipOutputStream(output.outputStream().buffered()).use { zip ->
+        // Write next to the final file first: a launch that is killed mid-zip must not leave
+        // a truncated archive that the restore list silently treats as valid.
+        val temp = File(output.parentFile, "${output.name}.part")
+        ZipOutputStream(temp.outputStream().buffered()).use { zip ->
             savesDir.walkTopDown()
                 .filter { it.isFile }
                 .forEach { file ->
@@ -105,7 +121,27 @@ object WorldArchive {
                     zip.closeEntry()
                 }
         }
+        Files.move(
+            temp.toPath(),
+            output.toPath(),
+            StandardCopyOption.REPLACE_EXISTING
+        )
         return output
+    }
+
+    /**
+     * Deletes the oldest `worlds-*.zip` archives so at most [keep] remain.
+     *
+     * Only files this launcher names itself are considered; a user's own archive in the
+     * same folder is never touched. Returns the deleted files.
+     */
+    fun prune(savesDir: File, keep: Int): List<File> {
+        if (keep < 0) return emptyList()
+        val archives = backupDir(savesDir).listFiles()
+            ?.filter { it.isFile && it.name.startsWith("worlds-") && it.name.endsWith(".zip", true) }
+            ?.sortedByDescending { archiveTime(it) }
+            ?: return emptyList()
+        return archives.drop(keep).filter { it.delete() }
     }
 
     /** Existing archives, newest first. Unreadable archives are skipped, not guessed. */
@@ -126,7 +162,7 @@ object WorldArchive {
                 }.getOrNull() ?: return@mapNotNull null
                 WorldBackup(
                     file = file,
-                    createdAt = file.lastModified(),
+                    createdAt = archiveTime(file),
                     sizeBytes = file.length(),
                     worldNames = names
                 )

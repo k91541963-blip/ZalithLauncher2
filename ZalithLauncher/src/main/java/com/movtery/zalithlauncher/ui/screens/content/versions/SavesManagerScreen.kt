@@ -88,16 +88,18 @@ import coil3.compose.AsyncImage
 import com.movtery.zalithlauncher.R
 import com.movtery.zalithlauncher.context.COPY_LABEL_SAVE_SEED
 import com.movtery.zalithlauncher.coroutine.TaskSystem
+import com.movtery.zalithlauncher.game.launch.QuickPlaySupport
 import com.movtery.zalithlauncher.game.version.installed.Version
 import com.movtery.zalithlauncher.game.version.installed.VersionFolders
-import com.movtery.zalithlauncher.game.version.installed.VersionInfo
 import com.movtery.zalithlauncher.game.version.saves.SaveData
 import com.movtery.zalithlauncher.game.version.saves.isCompatible
 import com.movtery.zalithlauncher.game.version.saves.parseLevelDatFile
 import com.movtery.zalithlauncher.game.version.saves.unpackSaveZip
 import com.movtery.zalithlauncher.game.world.RestoreResult
+import com.movtery.zalithlauncher.game.world.TrashedWorld
 import com.movtery.zalithlauncher.game.world.WorldArchive
 import com.movtery.zalithlauncher.game.world.WorldBackup
+import com.movtery.zalithlauncher.game.world.WorldTrash
 import com.movtery.zalithlauncher.path.PathManager
 import com.movtery.zalithlauncher.ui.androidText
 import com.movtery.zalithlauncher.ui.base.BaseScreen
@@ -330,8 +332,10 @@ fun SavesManagerScreen(
     val minecraftVersion = remember(versionInfo) {
         versionInfo.minecraftVersion
     }
-    val quickPlay = remember(versionInfo) {
-        versionInfo.quickPlay
+    // Decided by the Minecraft version, not by the rules of the top-level JSON: Fabric and
+    // friends keep the quick-play rules in the inherited vanilla JSON.
+    val canQuickPlay = remember(versionInfo) {
+        QuickPlaySupport.canQuickPlaySingleplayer(versionInfo)
     }
 
     BaseScreen(
@@ -387,7 +391,10 @@ fun SavesManagerScreen(
                         },
                         deleteSave = { saveData ->
                             runProgress {
-                                FileUtils.deleteQuietly(saveData.saveFile)
+                                // Not destructive: the folder is moved to `backups/deleted`
+                                // and can be restored from "Recently deleted worlds". If the
+                                // move fails the world simply stays where it is.
+                                WorldTrash.move(saveData.saveFile, version.getGameDir())
                             }
                         }
                     )
@@ -443,8 +450,8 @@ fun SavesManagerScreen(
                                 .fillMaxWidth()
                                 .weight(1f),
                             savesList = viewModel.filteredSaves,
-                            quickPlay = quickPlay,
                             minecraftVersion = minecraftVersion,
+                            canQuickPlay = canQuickPlay,
                             updateOperation = { savesOperation = it },
                             onCompressShare = { saveData ->
                                 viewModel.compressAndShare(saveData, context)
@@ -583,12 +590,14 @@ private fun SavesActionsHeader(
                     Box {
                         var backupsExpanded by remember { mutableStateOf(false) }
                         var backups by remember { mutableStateOf<List<WorldBackup>>(emptyList()) }
+                        var trashed by remember { mutableStateOf<List<TrashedWorld>>(emptyList()) }
                         val restoreContext = LocalContext.current
                         val restoreScope = rememberCoroutineScope()
 
                         IconButton(
                             onClick = {
                                 backups = WorldArchive.listBackups(savesDir)
+                                trashed = WorldTrash.list(version.getGameDir())
                                 backupsExpanded = true
                             }
                         ) {
@@ -655,6 +664,60 @@ private fun SavesActionsHeader(
                                     )
                                 }
                             }
+
+                            // Silinen dünyalar kaybolmaz: klasör `backups/deleted` altına taşınır.
+                            DropdownMenuItem(
+                                text = {
+                                    Text(
+                                        text = stringResource(R.string.aether_saves_trash_title),
+                                        style = MaterialTheme.typography.labelSmall
+                                    )
+                                },
+                                onClick = {},
+                                enabled = false
+                            )
+                            if (trashed.isEmpty()) {
+                                DropdownMenuItem(
+                                    text = {
+                                        Text(
+                                            text = stringResource(R.string.aether_saves_trash_empty),
+                                            style = MaterialTheme.typography.labelSmall
+                                        )
+                                    },
+                                    onClick = {},
+                                    enabled = false
+                                )
+                            } else {
+                                trashed.forEach { item ->
+                                    DropdownMenuItem(
+                                        text = {
+                                            Text(
+                                                text = stringResource(
+                                                    R.string.aether_saves_trash_entry,
+                                                    item.name
+                                                )
+                                            )
+                                        },
+                                        onClick = {
+                                            backupsExpanded = false
+                                            restoreScope.launch {
+                                                val restored = withContext(Dispatchers.IO) {
+                                                    WorldTrash.restore(item, savesDir)
+                                                }
+                                                val message = restoreContext.getString(
+                                                    if (restored) R.string.aether_saves_trash_done
+                                                    else R.string.aether_saves_trash_failed,
+                                                    item.name
+                                                )
+                                                Toast.makeText(
+                                                    restoreContext, message, Toast.LENGTH_LONG
+                                                ).show()
+                                                if (restored) refreshSaves()
+                                            }
+                                        }
+                                    )
+                                }
+                            }
                         }
                     }
 
@@ -685,8 +748,8 @@ private fun SavesActionsHeader(
 private fun SavesList(
     modifier: Modifier = Modifier,
     savesList: List<SaveData>?,
-    quickPlay: VersionInfo.QuickPlay,
     minecraftVersion: String,
+    canQuickPlay: Boolean,
     updateOperation: (SavesOperation) -> Unit,
     onCompressShare: (SaveData) -> Unit = {}
 ) {
@@ -706,8 +769,8 @@ private fun SavesList(
                     SaveItemLayout(
                         modifier = Modifier.fillMaxWidth(),
                         saveData = saveData,
-                        quickPlay = quickPlay,
                         minecraftVersion = minecraftVersion,
+                        canQuickPlay = canQuickPlay,
                         updateOperation = updateOperation,
                         onCompressShare = onCompressShare
                     )
@@ -743,8 +806,8 @@ private fun SavesList(
 private fun SaveItemLayout(
     modifier: Modifier = Modifier,
     saveData: SaveData,
-    quickPlay: VersionInfo.QuickPlay,
     minecraftVersion: String,
+    canQuickPlay: Boolean,
     onClick: () -> Unit = {},
     updateOperation: (SavesOperation) -> Unit = {},
     onCompressShare: (SaveData) -> Unit = {},
@@ -881,7 +944,7 @@ private fun SaveItemLayout(
                     saveValid = saveData.isValid,
                     buttonSize = 38.dp,
                     iconSize = 26.dp,
-                    canQuickPlay = quickPlay.isQuickPlaySingleplayer,
+                    canQuickPlay = canQuickPlay,
                     onQuickPlayClick = {
                         updateOperation(SavesOperation.QuickPlay(saveData))
                     },

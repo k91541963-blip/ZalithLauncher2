@@ -204,14 +204,16 @@ class GameInstaller(
     private fun createPathConfig(checkVersionExists: Boolean = true): InstallationPathConfig {
         //目标版本目录
         val targetClientDir1 = File(getVersionsHome(targetGameFolder.absolutePath), info.customVersionName)
-        targetClientDir = targetClientDir1
         val targetVersionJson = File(targetClientDir1, "${info.customVersionName}.json")
 
         //目标版本已经安装的情况，退出
         if (checkVersionExists && targetVersionJson.exists()) {
             Logger.debug(TAG, "The game has already been installed!")
+            // Assign only after the check: the cancel path deletes `targetClientDir`, and an
+            // existing isolated version keeps its worlds inside it.
             throw GameAlreadyInstalledException()
         }
+        targetClientDir = targetClientDir1
 
         val tempGameDir = PathManager.DIR_CACHE_GAME_DOWNLOADER
         val tempMinecraftDir = File(tempGameDir, ".minecraft")
@@ -589,6 +591,11 @@ class GameInstaller(
 
     /**
      * 安装失败、取消安装时，都应该清除目标客户端版本文件夹
+     *
+     * A folder that already contains worlds is never deleted, even on a failed install:
+     * an isolated instance stores `saves` inside its version folder, and cancelling an
+     * install must not destroy play time. Such a folder is moved to
+     * `<name>.install-failed-<timestamp>` instead, so the player can still open it.
      */
     private fun clearTargetClient() {
         val dirToDelete = targetClientDir //临时变量
@@ -596,10 +603,32 @@ class GameInstaller(
 
         CoroutineScope(Dispatchers.IO).launch {
 //            clearTempGameDir() 考虑到用户可能操作快，双线程清理同一个文件夹可能导致一些问题
-            dirToDelete?.let {
+            dirToDelete?.let { dir ->
+                val saves = VersionFolders.SAVES.getDir(dir)
+                val hasWorlds = saves.listFiles()?.any { it.isDirectory } == true
+                if (hasWorlds) {
+                    val kept = File(
+                        dir.parentFile,
+                        "${dir.name}.install-failed-${System.currentTimeMillis()}"
+                    )
+                    if (dir.renameTo(kept)) {
+                        Logger.warning(
+                            TAG,
+                            "Install cancelled; kept the version with its worlds as " +
+                                "${kept.absolutePath}"
+                        )
+                    } else {
+                        Logger.warning(
+                            TAG,
+                            "Install cancelled; could not move ${dir.absolutePath}, " +
+                                "nothing was deleted"
+                        )
+                    }
+                    return@let
+                }
                 //直接清除上一次安装的目标目录
-                FileUtils.deleteQuietly(it)
-                Logger.info(TAG, "Successfully deleted version directory: ${it.name} at path: ${it.absolutePath}")
+                FileUtils.deleteQuietly(dir)
+                Logger.info(TAG, "Successfully deleted version directory: ${dir.name} at path: ${dir.absolutePath}")
             }
         }
     }

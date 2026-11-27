@@ -57,8 +57,10 @@ import com.movtery.zalithlauncher.game.renderer.renderers.GL4ESRenderer
 import com.movtery.zalithlauncher.game.renderer.renderers.NGGL4ESRenderer
 import com.movtery.zalithlauncher.game.support.touch_controller.ControllerProxy
 import com.movtery.zalithlauncher.game.version.installed.Version
+import com.movtery.zalithlauncher.game.version.installed.VersionFolders
 import com.movtery.zalithlauncher.game.version.installed.VersionInfoParser
 import com.movtery.zalithlauncher.game.versioninfo.models.GameManifest
+import com.movtery.zalithlauncher.game.world.WorldBackupScheduler
 import com.movtery.zalithlauncher.path.LibPath
 import com.movtery.zalithlauncher.path.PathManager
 import com.movtery.zalithlauncher.setting.AllSettings
@@ -125,6 +127,8 @@ class GameLauncher(
             rendererUniqueId = activeRenderer.getUniqueIdentifier(),
             versionName = version.getVersionName()
         )
+
+        backupWorldsBeforeLaunch()
 
         val manifest = GSON.fromJson(File(version.getVersionPath(), "${version.getVersionName()}.json").readText(), GameManifest::class.java)
         val clientJar = manifest.inheritsFrom?.let { inheritsFrom ->
@@ -318,6 +322,26 @@ class GameLauncher(
         super.progressFinalUserArgs(args, version.getRamAllocation(activity))
         if (Renderers.isCurrentRendererValid()) {
             args.add("-Dorg.lwjgl.opengl.libname=${getRendererLibrary()}")
+        }
+    }
+
+    /**
+     * Keeps a rolling copy of the worlds before the JVM starts.
+     *
+     * A process that Android kills while Minecraft is writing a world can leave `level.dat`
+     * or region files truncated, and the world then looks deleted. The launcher cannot
+     * prevent the kill, but it can make the state from before this launch recoverable.
+     * The backup is rate-limited and capped by [WorldBackupScheduler], and a failure is
+     * logged instead of blocking the launch.
+     */
+    private suspend fun backupWorldsBeforeLaunch() = withContext(Dispatchers.IO) {
+        runCatching {
+            val savesDir = VersionFolders.SAVES.getDir(version.getGameDir())
+            WorldBackupScheduler.backupIfDue(savesDir)?.let { archive ->
+                Logger.info(TAG, "Pre-launch world backup created: ${archive.absolutePath}")
+            }
+        }.onFailure {
+            Logger.warning(TAG, "Could not create the pre-launch world backup", it)
         }
     }
 
