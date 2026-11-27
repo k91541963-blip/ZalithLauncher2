@@ -36,17 +36,17 @@ Komut (CI ile aynı):
   --tests "com.movtery.zalithlauncher.game.version.mod.dependency.*"
 ```
 
-Sonuç: **208 test, 0 başarısız** (CI çalışması
-[44695468421](https://github.com/k91541963-blip/Zlc/actions/runs/44695468421),
-kaynak commit `3ff8059`; `:ZalithLauncher:testDebugUnitTest` BUILD SUCCESSFUL).
-Test dosyalarındaki `@Test` sayımı 208'dir ve CI aynı filtrelerle yeşildir.
+Sonuç: **224 test, 0 başarısız** (CI çalışması
+[46032165368](https://github.com/k91541963-blip/Zlc/actions/runs/46032165368),
+kaynak commit `fb069d4`; `:ZalithLauncher:testDebugUnitTest` BUILD SUCCESSFUL).
+Test dosyalarındaki `@Test` sayımı 224'tür ve CI aynı filtrelerle yeşildir.
 
 | Paket | Test sayısı | Durum |
 |---|---:|---|
-| `game.performance` | 175 | ✅ geçti |
+| `game.performance` | 191 | ✅ geçti |
 | `game.diagnostics` | 11 | ✅ geçti |
 | `game.version.mod.dependency` | 22 | ✅ geçti |
-| **Toplam** | **208** | ✅ **geçti** |
+| **Toplam** | **224** | ✅ **geçti** |
 
 Aşama 3C'de CI iki gerçek hata yakaladı ve ikisi de düzeltildi:
 `44266581823` — TR dizelerinde kaçırılmamış kesme işareti (`aapt2`
@@ -63,6 +63,18 @@ kapandı.
 3.0.2 (bellek teşhisi + 3E dünya geri yükleme) `44695468421` ile yeşil kapandı:
 208/208 test, APK yayınlandı. Bu turda CI yeni bir hata yakalamadı; ancak
 düzeltmenin cihazda oyunu gerçekten açtığı **gösterilmedi**.
+
+3.0.3 (hızlı oyun + dünya koruma) ilk iki denemede derleme/test hatalarıyla
+durdu ve ikisi de düzeltildi:
+
+- `46029964457` — `SavesManagerScreen` içinde yardımcı bir composable'da
+  `version` kapsam dışıydı (derleme hatası); `savesDir.parentFile` kullanıldı.
+- `46030758043` — `QuickPlaySupportTest` 2/224 kaldı: sürüm karşılaştırması
+  `GameVersionNumber` üzerinden `/assets/game/versions.txt` okuyor, bu dosya
+  JVM birim testlerinde yok ve karşılaştırma sessizce `false` dönüyordu.
+  `QuickPlaySupport` artık sürümü kendi ayrıştırıyor (1.20+, 26.x).
+
+`46032165368` yeşil: 224/224 test, APK yayınlandı.
 
 İlk AetherLite CI çalışması (`43861719985`) iki hatalı test beklentisini ortaya çıkardı:
 `parseMaliModel("Mali-T860 MP4")` çekirdek sayısını koruyor ve `classifyMali`
@@ -138,8 +150,8 @@ APK: `AetherLite-arm64-debug.apk`
 
 | Alan | Değer |
 |---|---|
-| Boyut | 216.630.464 bayt (≈206,6 MiB) |
-| SHA-256 | `2a60a219a7678ca4c271602d25884bd4e4967a3680143e75458226f5e0c3b9f2` |
+| Boyut | 216.643.812 bayt (≈206,6 MiB) |
+| SHA-256 | `aa9f2b8df78ffa32fcd35cd237ea351a00563b50630b3b57c3fed7484efa7cbf` |
 | Paket | `com.aetherlite.launcher.debug` |
 | Uygulama adı | `AetherLite Launcher` |
 | İndirme | https://github.com/k91541963-blip/Zlc/releases/download/apk-latest/AetherLite-arm64-debug.apk |
@@ -185,6 +197,12 @@ APK içeriği doğrulandı:
 - DEX içinde `WorldArchive` ve `before-restore-` dizesi var; `resources.arsc`
   içinde `aether_saves_restore_entry`/`aether_saves_restore_done` var → 3E dünya
   geri yükleme paketlenmiş.
+- DEX içinde `QuickPlaySupport`, `WorldTrash` ve `WorldBackupScheduler` sınıfları;
+  `quickPlayForm`, `before-import-`, `.aether-trash`, `install-failed-`,
+  `superseded-`, `worlds-` ve `.part` dizeleri var → 3.0.3 hızlı oyun ve dünya
+  koruma yolları paketlenmiş.
+- `resources.arsc` içinde `aether_saves_trash_title`, `_empty`, `_entry`, `_done`
+  ve `_failed` anahtarları var → "son silinen dünyalar" menüsü paketlenmiş.
 - `resources.arsc` içinde `aether_launch_health_low_allocation`,
   `renderer_recovery_memory` ve `renderer_recovery_apply_memory` dizeleri var;
   kaldırılan `aether_render_mode_lite`, `aether_render_mode_performance` ve
@@ -307,9 +325,20 @@ cihaz testi bekler. AetherRender için FPS iddiası yoktur. Uygulanacak adımlar
   ölçülmedi; yalnızca çekirdeğin bu değişkenleri okuduğu ve ortama yazıldığı
   doğrulandı. FPS/frametime iddiası yoktur.
 
-> Rapor son güncelleme: 2026-11-20, kaynak commit `3ff8059`, CI çalışması
-> [44695468421](https://github.com/k91541963-blip/Zlc/actions/runs/44695468421).
-> APK bu commit ile aynı ağaçtan üretildi (216.630.464 bayt, SHA-256
-> `2a60a219…b9f2`); SHA-256 GitHub release `digest` alanıyla birebir eşleşiyor.
-> Cihaz testleri hâlâ yapılmadı; 3.0.2 düzeltmeleri yalnızca derleme, birim testi ve
-> APK sembol/dize kontrolüyle doğrulandı.
+- **Dünya/sunucu düzeltmesi cihazda denenmedi.** 3.0.3, hızlı oyunun Fabric/
+  Quilt/Forge/NeoForge kurulumlarında `inheritsFrom` yüzünden kapalı kalmasını ve
+  sunucuya 1.20+'ta kaldırılmış `--server` ile bağlanılmaya çalışılmasını düzeltir.
+  Birim testleri argüman seçimini doğrular, ancak gerçek bir sunucuya giriş ve
+  dünya açma bu ortamda denenmedi; hata sürerse `latest.log` ve
+  `adb logcat -s AetherRender` gerekir.
+- **Dünya koruma yolları cihazda denenmedi.** Silme `backups/deleted` altına taşır,
+  başlatma öncesi en fazla 3 dönüşümlü yedek alınır (6 saatte bir, >1.5 GB'da atlanır).
+  Gerçek bir LMK/çökme sonrası geri yükleme senaryosu cihazda gösterilmedi.
+
+> Rapor son güncelleme: 2026-11-27, kaynak commit `fb069d4`, CI çalışması
+> [46032165368](https://github.com/k91541963-blip/Zlc/actions/runs/46032165368).
+> APK bu commit ile aynı ağaçtan üretildi (216.643.812 bayt, SHA-256
+> `aa9f2b8df78ffa32fcd35cd237ea351a00563b50630b3b57c3fed7484efa7cbf`); SHA-256
+> GitHub release `digest` alanıyla ve indirilen dosyayla birebir eşleşiyor,
+> `unzip -t` hatasız. Cihaz testleri hâlâ yapılmadı; 3.0.3 düzeltmeleri yalnızca
+> derleme, 224 birim testi ve APK sembol/dize kontrolüyle doğrulandı.

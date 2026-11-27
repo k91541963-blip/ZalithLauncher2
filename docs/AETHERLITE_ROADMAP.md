@@ -95,6 +95,7 @@
 | `848eacf` + `dc03735` | Aşama 3D: oturum geçmişi, karşılaştırma, öneri danışmanı | ✅ CI 44274517130, 163/163 test |
 | `5953ec5` + `175908d` | 3.0.1: OOM sınıflandırma + heap guard, öneri tabanlı kurtarma, beyaz dünya için EGL güvenliği | ✅ CI 44477628757, 186/186 test, APK yayınlandı |
 | `3ff8059` | 3.0.2: heap/GL bellek ayrımı, `options.txt` hafifletme, 3E çok dünyalı yedek geri yükleme | ✅ CI 44695468421, 208/208 test, APK yayınlandı |
+| `78b7cdb`…`fb069d4` | 3.0.3: hızlı oyun sürümden, sunucu argümanı, dünya soft delete + otomatik yedek, güvenli sürüm/içe aktarma | ✅ CI 46032165368, 224/224 test, APK yayınlandı |
 
 Ayrıntılar, APK boyutu/SHA-256 ve test sayıları: [`TEST_REPORT.md`](TEST_REPORT.md).
 
@@ -134,7 +135,7 @@ APK olarak doğrulanır. **Yalnızca tamamlanan aşama ✅ işaretlenir.**
 | **3B** | Ana ekran 3.0: büyük karakter kartı, seçili sürüm/modpack/son dünya, Play, son oturumlar; widget ekle/kaldır/taşı/boyutlandır + düzen kaydı | ✅ CI 44271299158, 133/133 test |
 | **3C** | AetherRender 3 derinlik: çökme sonrası otomatik geri dönüş, sürüm başına son çalışan renderer, seçilen EGL config dökümü | ✅ CI 44268954010, 120/120 test |
 | **3D** | Performans AI: ölçüme dayalı bulgular (CPU/GPU darboğazı, bellek artışı, shader takılması) + kullanıcı onaylı uygulama; oturum geçmişi ve karşılaştırma | ✅ CI 44274517130, 163/163 test |
-| **3E** | Mod Hub: güncelleme denetimi, uyumsuz mod uyarısı, `.mrpack` dışa aktarma; World Manager: toplu yedek/geri yükleme, içe/dışa aktarma | 🟡 kısmi — güncelleme/bağımlılık denetimi ve `.mrpack` mevcut; 3.0.2 toplu yedeğin **geri yüklenmesini** ekledi (çok dünyalı zip, silmeden) |
+| **3E** | Mod Hub: güncelleme denetimi, uyumsuz mod uyarısı, `.mrpack` dışa aktarma; World Manager: toplu yedek/geri yükleme, içe/dışa aktarma | 🟡 kısmi — güncelleme/bağımlılık denetimi ve `.mrpack` mevcut; 3.0.2 toplu yedeğin **geri yüklenmesini**, 3.0.3 **soft delete** (silinenlerden geri yükleme) ve başlatma öncesi **otomatik yedek** ekledi |
 | **3F** | Overlay 3.0 (taşı/boyutlandır/şeffaflık, panel seçimi) ve AetherTouch 3.0 (profil içe/dışa aktarma, tek elle düzen) | ⏳ |
 | **3G** | Skin Studio, Java Manager yenilemesi, Download Center kuyruğu, Notification Center | ⏳ |
 | **3H** | Plugin API (izin modeli, bilinmeyen eklenti güvenilmez) + modüler Gradle ayrımı | ⏳ |
@@ -249,12 +250,52 @@ Cihaz doğrulaması yine yapılmadı: 50 modlu gerçek bir 26.2 kurulumunda "gra
 düşür" düğmesinin oyunu açtığı gösterilmedi. Beyaz dünya gibi bu da kod + birim
 testi + derleme ile sınırlıdır.
 
+### 3.0.3 — "sunucuya girmiyor / dünyalar siliniyor" kök nedenleri
+
+Bu turda iki ayrı kök neden bulundu ve dünya kaybına yol açan yollar kapatıldı.
+
+**Hızlı oyun desteği yanlış yerden okunuyordu.** Karar, sürüm JSON'undaki
+`is_quick_play_singleplayer` / `is_quick_play_multiplayer` bayraklarına bakıyordu.
+Fabric, Quilt, Forge ve NeoForge kurulumları `inheritsFrom` kullanır; bu bayraklar
+üstteki vanilla JSON'da kalır, kurulumun kendi JSON'unda görünmez. Sonuç:
+dünyada "hızlı oyun" devre dışıydı ve sunucuya 1.20'de kaldırılmış `--server`
+argümanı gönderiliyordu — oyun açılıyor, sunucuya hiç bağlanmıyordu.
+
+- `QuickPlaySupport`: sürüm numarası esas (1.20 ve üstü, yeni şemada 26.x+);
+  JSON bayrağı yalnızca snapshot/bilinmeyen sürümlerde yedek sinyal.
+- Dünya klasörü adı artık `toUnicodeEscaped()` ile kaçırılmıyor; hızlı oyun klasör
+  adını birebir bekliyordu, Türkçe/aksalı adlar bu yüzden açılmıyordu.
+- Sunucu adresi `trim()` ediliyor, çıplak IPv6 ayrıştırılıyor ve
+  `--quickPlayMultiplayer` için `quickPlayForm()` köşeli parantez kullanıyor.
+
+**Dünya kaybı yıkıcı silme yollarından geliyordu.**
+
+- Silme artık `WorldTrash` ile `<gameDir>/backups/deleted/` altına **taşıyor**;
+  dünya ekranındaki arşiv menüsünde "Son silinen dünyalar" bölümünden geri
+  yüklenebiliyor. Var olan dünyanın üzerine asla yazılmıyor.
+- İçe aktarma staging klasörüne çıkarır, hedef varsa
+  `<ad>.before-import-<ts>` olarak saklar; başarısızsa geri alır. İndirme iptalinde
+  dünyayı silen kör `deleteQuietly` kaldırıldı.
+- `WorldBackupScheduler`: başlatmadan önce 6 saatte bir, en fazla 3 arşiv; boş
+  `saves`, 1.5 GB üstü ve aralık dolmadıysa atlar. `WorldArchive.backupAll` `.part`
+  dosyasına yazıp atomik taşır, `prune` yalnızca kendi `worlds-*.zip` dosyalarını siler.
+- Sürüm yeniden adlandırma hedef sürümü silmiyor (`<ad>.superseded-<ts>`), başarısız
+  `renameTo` sonrası kaynağı silmiyor; kurulum iptali dünya içeren klasörü
+  `<ad>.install-failed-<ts>` olarak saklıyor; `servers.dat` canlı dosya silinmeden
+  `Files.move(REPLACE_EXISTING)` ile yazılıyor.
+
+Cihazda doğrulanmadı: gerçek bir sunucuya giriş, dünya silme/geri yükleme ve
+LMK sonrası yedekten dönüş bu ortamda denenemedi. Hata sürerse `latest.log` ve
+`adb logcat -s AetherRender` gerekir.
+
 ## 8. Sonraki Adımlar (öncelik sırası)
 
 1. Mali cihaz test matrisini çalıştır, `TEST_REPORT.md`'yi ölçümlerle doldur.
-2. 3.0.1/3.0.2 düzeltmelerini aynı cihazda doğrula: 50 modlu 26.2 kurulumunda OOM
-   teşhisi, "grafikleri ve görüş mesafesini düşür" düğmesi, beyaz dünya için
-   `EGL config` stencil satırı ve renderer'ın kendiliğinden değişmediği.
+2. 3.0.1/3.0.2/3.0.3 düzeltmelerini aynı cihazda doğrula: 50 modlu 26.2 kurulumunda
+   OOM teşhisi, "grafikleri ve görüş mesafesini düşür" düğmesi, beyaz dünya için
+   `EGL config` stencil satırı ve renderer'ın kendiliğinden değişmediği. Ayrıca
+   Fabric sunucusuna hızlı oyunla giriş, dünya silme → "son silinenler"den geri
+   yükleme ve LMK sonrası başlatma öncesi yedekten dönüş.
 3. 3E'nin kalanı: tek dünya `.zip` dışa aktarma düğmesi, yedek saklama süresi/otomatik
    temizlik ve Mod Hub'da güncelleme rozetinin ana ekrana taşınması.
 4. Oturum geçmişi + karşılaştırma (3D) ve kahraman kartındaki son oturum satırını
