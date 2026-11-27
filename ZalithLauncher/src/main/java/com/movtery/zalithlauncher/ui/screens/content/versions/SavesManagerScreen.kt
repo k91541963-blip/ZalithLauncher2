@@ -597,7 +597,9 @@ private fun SavesActionsHeader(
                         IconButton(
                             onClick = {
                                 backups = WorldArchive.listBackups(savesDir)
-                                trashed = WorldTrash.list(version.getGameDir())
+                                // `savesDir` is `<gameDir>/saves`; the trash lives in
+                                // `<gameDir>/backups/deleted`.
+                                trashed = WorldTrash.list(savesDir.parentFile ?: savesDir)
                                 backupsExpanded = true
                             }
                         ) {
